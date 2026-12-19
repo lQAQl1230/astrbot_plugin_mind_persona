@@ -1,0 +1,32 @@
+{
+  "mode": {
+    "description": "心智运行模式",
+    "type": "string",
+    "options": [
+      "observe",
+      "rank",
+      "paused",
+      "off"
+    ],
+    "default": "observe",
+    "hint": "observe：观察学习；rank：学习并排序；paused：冻结学习、继续排序；off：关闭且不绑定城市。修改后重载本插件。仅支持带 mind_api_version=1 的本进程城市引擎。"
+  },
+  "enable_quiet": {
+    "description": "启用可选主动独处记录",
+    "type": "bool",
+    "default": false,
+    "hint": "显式开启后，仅在 observe/rank 模式、only_cid 非空且精确匹配已绑定城市角色、mind_bridge 一致且存储有效时允许记录。按 Asia/Shanghai 当天真实时段去重，仅模型明确选择 quiet 才登记主动独处；其他跳过原因不清除独处标记。不额外调用模型，不修改情绪、好感、人设或通常回复。管理员私聊可用 /心智 安静 只读查看。修改后重载本插件。"
+  },
+  "enable_recall": {
+    "description": "启用可选城市事实回忆",
+    "type": "bool",
+    "default": false,
+    "hint": "显式开启后，仅在 observe 或 rank 模式、管理员本人私聊、only_cid 非空且精确匹配已绑定本地城市角色、城市每日生活启用并能确认城市时区时生效。仅引用本人当天已结算事实，不存储聊天，不额外调用模型；相同事实每日最多注入一次。修改后重载本插件。"
+  },
+  "only_cid": {
+    "description": "允许的角色 ID",
+    "type": "string",
+    "default": "",
+    "hint": "填写非空角色 ID 时，按原文精确匹配，严格限制学习、排序、管理命令和面板展示的角色范围；不支持前缀、通配符或多个角色。封闭测试必须填写目标角色 ID。留空表示不额外限制角色。修改后重载本插件。"
+  }
+}

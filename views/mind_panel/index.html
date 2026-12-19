@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>心智与人格 · 观察手记</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main class="panel">
+    <header class="heading">
+      <div>
+        <p class="eyebrow">心智与人格 / 观察手记</p>
+        <h1>慢慢认识你<span>。</span></h1>
+        <p class="subtitle">记录日常常用；已确认偏爱由管理员指定，不代表 AI 内心。</p>
+      </div>
+      <svg class="planet" viewBox="0 0 160 120" aria-hidden="true">
+        <path d="M18 91C35 113 137 68 144 37C151 9 42 33 18 72" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 6"/>
+        <circle cx="81" cy="60" r="29" fill="currentColor" opacity=".1"/>
+        <circle cx="81" cy="60" r="29" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="M54 68C25 84 35 92 77 79C122 65 141 43 109 48M69 38C76 34 85 35 91 38" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <path d="M126 15v12m-6-6h12M32 35v8m-4-4h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="119" cy="96" r="3" fill="currentColor"/>
+      </svg>
+    </header>
+
+    <section class="policy-bar" aria-label="运行策略切换">
+      <div class="policy-controls">
+        <button id="policy-auto" type="button" aria-pressed="false">自动演进（推荐）</button>
+        <button id="policy-manual" type="button" aria-pressed="false">手动模式</button>
+        <select id="manual-mode" aria-label="手动运行模式">
+          <option value="observe">只读观察</option><option value="rank">排序生效</option>
+          <option value="paused">暂停学习</option><option value="off">关闭</option>
+        </select>
+      </div>
+      <div class="evolution"><span id="evolution-ring" aria-hidden="true"></span><span id="evolution-hint">正在读取进度</span></div>
+    </section>
+    <section class="overview-notebook" aria-labelledby="overview-stats-title">
+      <h2 id="overview-stats-title">观察与排序小记</h2>
+      <div id="overview-stats"><p class="notebook-note">正在读取观察统计。</p></div>
+    </section>
+    <p id="toast" role="status" aria-live="polite" hidden></p>
+    <section class="status-box" aria-labelledby="status-title" aria-busy="true">
+      <div class="capacity" role="img" aria-label="常用记录容量尚未读取">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle class="ring-track" cx="32" cy="32" r="26"/>
+          <circle id="ring" class="ring-value" cx="32" cy="32" r="26" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
+        </svg>
+        <span id="capacity-number">—</span>
+      </div>
+      <div class="status-copy">
+        <div class="status-heading">
+          <h2 id="status-title">正在连接观察室</h2>
+          <span id="connection" class="badge">连接中</span>
+        </div>
+        <p id="state" role="status" aria-live="polite">等待主机返回当前状态。</p>
+        <p class="capacity-label">圆环仅表示常用记录容量 · 最多 3 条</p>
+      </div>
+      <button id="refresh" type="button" disabled>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7a6.5 6.5 0 1 0 .2 5M16 3v4h-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span id="refresh-label">连接中</span>
+      </button>
+    </section>
+
+    <p id="mode-note" class="mode-note">只读面板 · 正在读取运行模式</p>
+    <div class="context">
+      <span>角色 <b id="cid">—</b></span>
+      <span>城市当地日期 <time id="day">—</time></span>
+    </div>
+
+    <nav class="panel-tabs" role="tablist" aria-label="心智观察室视图">
+      <button class="tab-btn active" type="button" data-tab="overview">观察手记</button>
+      <button class="tab-btn" type="button" data-tab="album">生活相册与归档 <span id="album-badge" class="tab-count">0/20</span></button>
+      <button class="tab-btn" type="button" data-tab="mind">余韵与自主偏好</button>
+      <button class="tab-btn" type="button" data-tab="wishes">愿望与伙伴</button>
+      <button class="tab-btn" type="button" data-tab="handoff">交接手记 <span id="handoff-badge" class="tab-count">0</span></button>
+    </nav>
+
+    <div class="tab-pane" data-pane="overview">
+      <section aria-labelledby="prefs-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">一点点了解</p><h2 id="prefs-title">饮食与休闲：常用与已确认偏爱</h2></div>
+          <span id="prefs-count" class="muted">等待观察记录</span>
+        </div>
+        <div id="prefs" class="cards"></div>
+      </section>
+
+      <section class="journal" aria-labelledby="recent-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">日常留下的线索</p><h2 id="recent-title">最近的选择</h2></div>
+          <span class="muted">近 10 条 · 最新优先</span>
+        </div>
+        <p class="journal-hint">点开计票标记查看常用统计说明；计票不代表喜欢，已确认偏爱仅表示管理员指定。</p>
+        <ol id="recent" class="records"></ol>
+        <p id="recent-empty" class="empty">记录还在路上，连接后再来看看。</p>
+      </section>
+    </div>
+
+    <div class="tab-pane" data-pane="album" hidden>
+      <section class="album-shell" aria-labelledby="album-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">v0.5.0 · 显式收藏 / 无损归档</p><h2 id="album-title">生活瞬间相册</h2></div>
+          <div class="sub-tabs" role="tablist">
+            <button class="sub-tab active" type="button" data-filter="all">全部</button>
+            <button class="sub-tab" type="button" data-filter="active">活跃</button>
+            <button class="sub-tab" type="button" data-filter="archived">归档</button>
+          </div>
+        </div>
+        <p id="album-meta" class="journal-hint">活跃池最多 20 条，第 21 条自动降权归档，绝不静默删除。</p>
+        <form id="collect-form" class="collect-form">
+          <input id="moment-summary" aria-label="收藏瞬间摘要" placeholder="记下想珍藏的一个生活瞬间…" maxlength="500" required>
+          <button type="submit">收藏瞬间</button>
+        </form>
+        <div id="album-list" class="album-list"></div>
+        <p id="album-empty" class="empty">还没有显式收藏的生活瞬间。可通过管理员私聊发送 /心智 收藏 记录。</p>
+      </section>
+    </div>
+
+    <div class="tab-pane" data-pane="mind" hidden>
+      <section class="journal" aria-labelledby="afterglow-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">v0.6.0 · 只读时间衰减背景</p><h2 id="afterglow-title">当前情绪余韵</h2></div>
+          <span id="afterglow-dominant" class="muted">平静</span>
+        </div>
+        <div id="afterglow-list" class="pill-list"></div>
+        <p id="afterglow-empty" class="empty">当前没有尚未消退的情绪余韵。</p>
+      </section>
+
+      <section class="journal" aria-labelledby="autopref-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">v0.7.0 · 反噪声 / 可演变</p><h2 id="autopref-title">自主偏好形成与改变</h2></div>
+          <span id="autopref-count" class="muted">0 条</span>
+        </div>
+        <div id="autopref-list" class="auto-grid"></div>
+        <p id="autopref-empty" class="empty">尚未形成满足反噪声硬证据的自主偏好。</p>
+      </section>
+    </div>
+
+    <div class="tab-pane" data-pane="wishes" hidden>
+      <section class="journal" aria-labelledby="wishes-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">v0.8.0 · 长期期待</p><h2 id="wishes-title">长期愿望</h2></div>
+          <span id="wishes-count" class="muted">0 条</span>
+        </div>
+        <div id="wishes-list" class="wish-list"></div>
+        <p id="wishes-empty" class="empty">还没有记录长期愿望。</p>
+      </section>
+
+      <section class="journal" aria-labelledby="bonds-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">v0.9.0 · 静默安全 / 冷却保护</p><h2 id="bonds-title">伙伴关系与分享欲</h2></div>
+          <span id="bonds-count" class="muted">0 位伙伴</span>
+        </div>
+        <div id="bonds-list" class="bond-list"></div>
+        <p id="bonds-empty" class="empty">暂无伙伴互动记录。</p>
+      </section>
+    </div>
+
+    <div class="tab-pane" data-pane="handoff" hidden>
+      <section class="journal handoff-shell" aria-labelledby="handoff-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">只读旁路 · 绝不写入心智库</p><h2 id="handoff-title">私聊交接手记</h2></div>
+          <span id="handoff-pill" class="handoff-pill ghost">未启用</span>
+        </div>
+        <div id="handoff-summary-bar" class="handoff-summary-bar">
+          <span id="handoff-total">存档 · 0 份</span>
+          <span id="handoff-latest">最近 · 暂无记录</span>
+        </div>
+        <p id="handoff-degraded" class="handoff-note" hidden></p>
+
+        <div class="handoff-block">
+          <div class="handoff-subhead"><h3>当前生效续接</h3><span id="continuity-count" class="muted">0 条</span></div>
+          <div id="continuity-list" class="continuity-list"></div>
+          <p id="continuity-empty" class="continuity-empty">当前没有挂起的续接备忘，会话干净清爽。</p>
+        </div>
+
+        <div class="handoff-block">
+          <div class="handoff-subhead"><h3>历次交接时间轴</h3><span class="muted">近 10 份 · 默认折叠正文</span></div>
+          <ol id="handoff-timeline" class="handoff-timeline"></ol>
+          <p id="handoff-timeline-empty" class="continuity-empty">还没有生成过交接存档。</p>
+        </div>
+      </section>
+    </div>
+
+    <footer>只展示真实记录 · 心智与人格 v1.1.0（去人设耦合通用版）</footer>
+  </main>
+</body>
+</html>

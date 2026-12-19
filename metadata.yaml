@@ -1,0 +1,12 @@
+name: astrbot_plugin_mind_persona
+display_name: 心智与人格
+desc: AstrBot 心智与人格 v1.1.0：生活瞬间相册与无损归档、情绪余韵、反噪声自主偏好、长期愿望、伙伴分享及去人设通用适配。
+version: 1.1.0
+author: QAQ
+repo: https://github.com/lQAQl1230/astrbot_plugin_mind_persona
+views:
+  - name: mind_panel
+    target: plugin_page
+    title: 心智观察室
+    description: 只读展示允许角色的运行状态、生活相册与归档、情绪余韵、自主偏好、长期愿望与伙伴关系。
+    version: 1
