@@ -16,6 +16,8 @@ from .policy import PolicyStore
 from .recall import claim, select_fact
 from . import quiet as quiet_store
 from .moments import MomentStore
+from .imprints import ImprintStore
+from .whisper import HEADER, MindWhisper
 from .afterglow import AfterglowStore
 from .autonomous_pref import AutonomousPrefStore
 from .wishes_bonds import WishBondStore
@@ -27,7 +29,7 @@ MODES = {"observe", "rank", "paused", "off"}
 KINDS = {"food", "use"}
 
 
-@register(PLUGIN_NAME, "QAQ", "心智与人格", "1.1.0")
+@register(PLUGIN_NAME, "QAQ", "心智与人格", "1.2.1")
 class MindPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig):
         super().__init__(context, config)
@@ -36,6 +38,8 @@ class MindPlugin(Star):
         self._mode = "off"
         self._mind = None
         self._moments = None
+        self._imprints = None
+        self._whisper = None
         self._afterglow = None
         self._auto_prefs = None
         self._wishes_bonds = None
@@ -130,6 +134,72 @@ class MindPlugin(Star):
             return ok
         except Exception:
             return False
+
+    def record_play_milestone(self, cid, kind, event_id, label, summary):
+        """Accept local play only. The private request hook owns whisper delivery."""
+        try:
+            engine = self._bound_engine
+            if (self._stopping or self._mode not in {"observe", "rank"}
+                    or self._mind is None or self._imprints is None
+                    or not self._allowed_cid(cid) or engine is None
+                    or engine.social_cid != cid or engine.mind_bridge is not self
+                    or self._candidate()[0] is not engine):
+                return False
+            now = datetime.now(ZoneInfo(engine.tz_name))
+            day = now.date().isoformat()
+            mood = self._imprints.record_play_milestone(
+                cid, kind, event_id, label, summary, local_date=day, now_iso=now.isoformat())
+            if not mood:
+                return False
+            if self._afterglow is not None:
+                # Stay below the standalone whisper threshold for the same event.
+                self._afterglow.record(cid, mood, 0.18, local_date=day, source_ref=event_id,
+                                       decay_hours=6, now_iso=now.isoformat())
+            return True
+        except Exception:
+            return False
+
+    def _whisper_binding(self, event):
+        if (self._stopping or self._mode not in {"observe", "rank"}
+                or self._config.get("enable_whisper", True) is not True
+                or self._mind is None or self._whisper is None
+                or event.is_private_chat() is not True):
+            return None
+        if event.is_admin() is not True:
+            owners = self._config.get("owner_user_ids", [])
+            sender = event.get_sender_id()
+            if not isinstance(owners, list) or sender is None or not str(sender).strip():
+                return None
+            if str(sender) not in {str(uid).strip() for uid in owners}:
+                return None
+        cid = self._config.get("only_cid", "")
+        engine = self._bound_engine
+        if (not self._valid_cid(cid) or engine is None or self._candidate()[0] is not engine
+                or engine.mind_bridge is not self or engine.social_cid != cid):
+            return None
+        return cid, engine, ZoneInfo(engine.tz_name), self._whisper
+
+    @filter.on_llm_request(priority=-9)
+    async def inject_whisper(self, event, req):
+        try:
+            bound = self._whisper_binding(event)
+            if not bound or not isinstance(req.system_prompt, str) or HEADER in req.system_prompt:
+                return
+            cid, engine, tz, store = bound
+            message = event.get_message_str()
+            if not isinstance(message, str) or not message.strip():
+                return
+            now = datetime.now(tz)
+            hint = await asyncio.to_thread(
+                store.select_hint, cid, message, local_date=now.date().isoformat(),
+                now_iso=now.isoformat(), max_daily=self._config.get("whisper_daily_cap", 3),
+                min_gap_minutes=self._config.get("whisper_min_gap_min", 60),
+            )
+            if (hint and self._whisper_binding(event) == bound
+                    and isinstance(req.system_prompt, str) and HEADER not in req.system_prompt):
+                req.system_prompt += "\n" + hint
+        except Exception:
+            logger.warning(f"[{PLUGIN_NAME}] Skipped optional mood hint")
 
     @filter.on_llm_request(priority=-10)
     async def inject_recall(self, event, req):
@@ -389,10 +459,7 @@ class MindPlugin(Star):
                 self._mode = mode if policy == "manual" else "observe"
                 self._mind.mode = self._mode
                 if self._moments is None:
-                    self._moments = MomentStore(str(self._db_path), active_limit=20)
-                    self._afterglow = AfterglowStore(str(self._db_path))
-                    self._auto_prefs = AutonomousPrefStore(str(self._db_path))
-                    self._wishes_bonds = WishBondStore(str(self._db_path))
+                    self._init_life_stores()
                 self._reconcile()
                 return json_response({"ok": True, "effective_mode": self._mode, "policy": policy})
             if operation == "pref":
@@ -530,7 +597,8 @@ class MindPlugin(Star):
         if not self._web_authenticated(request):
             return json_response(payload)
         payload.update(
-            schema_version="1.1.0", policy="uninitialized", effective_mode=self._mode,
+            schema_version="1.2.0", policy="uninitialized", effective_mode=self._mode,
+            imprints=[], whisper_history=[], whisper_budget={},
             ranking={}, ingest_stats={
                 "recorded": False, "status": "unrecorded", "label": "未记录",
                 "days": [], "totals": None,
@@ -687,7 +755,7 @@ class MindPlugin(Star):
                 )
                 return json_response(payload)
             payload.update(
-                schema_version="1.1.0",
+                schema_version="1.2.0",
                 state={
                     "observe": "观察学习，沿用城市原选择",
                     "rank": "学习并排序",
@@ -699,6 +767,11 @@ class MindPlugin(Star):
                 recent=recent[::-1],
             )
             try:
+                if getattr(self, "_imprints", None) is not None and getattr(self, "_whisper", None) is not None:
+                    payload["imprints"] = self._imprints.list_imprints(cid)
+                    payload["whisper_history"] = self._whisper.list_recent_whispers(cid, limit=15)
+                    payload["whisper_budget"] = self._whisper.budget(
+                        cid, day, self._config.get("whisper_daily_cap", 3))
                 if self._moments is not None:
                     payload["moments"] = {
                         "counts": self._moments.counts(cid),
@@ -800,6 +873,15 @@ class MindPlugin(Star):
         if isinstance(sync_cid, str) and sync_cid.strip():
             self._sync_city_wishes_and_bonds(sync_cid.strip())
 
+    def _init_life_stores(self):
+        path = str(self._db_path)
+        self._moments = MomentStore(path, active_limit=20)
+        self._afterglow = AfterglowStore(path)
+        self._auto_prefs = AutonomousPrefStore(path)
+        self._wishes_bonds = WishBondStore(path)
+        self._imprints = ImprintStore(path)
+        self._whisper = MindWhisper(path)
+
     async def initialize(self):
         if self._task is not None or self._stopping:
             return
@@ -820,10 +902,7 @@ class MindPlugin(Star):
             )
             self._policy_store = PolicyStore(self._db_path)
             if self._mode != "off":
-                self._moments = MomentStore(str(self._db_path), active_limit=20)
-                self._afterglow = AfterglowStore(str(self._db_path))
-                self._auto_prefs = AutonomousPrefStore(str(self._db_path))
-                self._wishes_bonds = WishBondStore(str(self._db_path))
+                self._init_life_stores()
         except Exception:
             self._fault = "心智存储初始化失败"
             logger.exception(f"[{PLUGIN_NAME}] {self._fault}")
@@ -913,7 +992,7 @@ class MindPlugin(Star):
             logger.warning(f"[{PLUGIN_NAME}] {self._fault}")
             return None
 
-    def record(self, cid, day, event_id, kind, options, selected, source):
+    def record(self, cid, day, event_id, kind, options, selected, source, pool_size=None):
         if (
             self._stopping
             or self._mode not in {"observe", "rank"}
@@ -957,10 +1036,11 @@ class MindPlugin(Star):
             base_learned = int(bool(outcome.get("learned")))
             counts["base_learned"] = base_learned
             if recorded:
+                eff_pool = max(len(options), int(pool_size)) if isinstance(pool_size, int) and pool_size > 0 else len(options)
                 counts["non_free"] = int(source != "free")
-                counts["narrow_pool"] = int(source == "free" and len(options) < 4)
+                counts["narrow_pool"] = int(source == "free" and eff_pool < 4)
                 result = self._sync_v1_runtime(
-                    cid, day, event_id, kind, list(options), selected, source
+                    cid, day, event_id, kind, list(options), selected, source, pool_size=eff_pool
                 )
                 auto_accepted = 0
                 if isinstance(result, dict):
@@ -987,9 +1067,10 @@ class MindPlugin(Star):
                 except Exception:
                     logger.warning(f"[{PLUGIN_NAME}] 入口统计记录失败")
 
-    def _sync_v1_runtime(self, cid, day, event_id, kind, options, selected, source):
+    def _sync_v1_runtime(self, cid, day, event_id, kind, options, selected, source, pool_size=None):
         """Non-intrusive v0.6-v0.9 runtime bridge on settled city choices (never writes emotion axes)."""
         ingest_result = {"accepted": False}
+        eff_pool = max(len(options), int(pool_size)) if isinstance(pool_size, int) and pool_size > 0 else len(options)
         try:
             glow_intensity = 0.0
             if self._afterglow is not None:
@@ -1014,7 +1095,7 @@ class MindPlugin(Star):
                         domain,
                         selected,
                         local_date=day,
-                        pool_size=len(options),
+                        pool_size=eff_pool,
                         silence_reason=f"non_free_{source}",
                         source_ref=event_id,
                     )
@@ -1024,7 +1105,7 @@ class MindPlugin(Star):
                         domain,
                         selected,
                         local_date=day,
-                        pool_size=len(options),
+                        pool_size=eff_pool,
                         positive_resonance=(glow_intensity >= 0.4),
                         source_ref=event_id,
                     )
@@ -1047,30 +1128,76 @@ class MindPlugin(Star):
             return
         storage = getattr(self._bound_engine, "storage", None)
         get_setting = getattr(storage, "get_setting", None)
-        if not callable(get_setting):
-            return
         try:
+            if not callable(get_setting):
+                return
             existing_wishes = self._wishes_bonds.list_wishes(cid, status="all", limit=50)
             existing_refs = {str(w.get("origin_ref") or "") for w in existing_wishes}
             active_count = sum(1 for w in existing_wishes if w.get("status") in ("dreaming", "active"))
 
             daily = get_setting(f"daily_life:{cid}", {})
+            owned_names = set()
             if isinstance(daily, dict):
                 choices = daily.get("choices") or {}
+                if isinstance(choices, dict):
+                    for asset in choices.get("assets") or []:
+                        if isinstance(asset, dict) and asset.get("name"):
+                            owned_names.add(str(asset["name"]).strip())
                 wish = choices.get("wish") if isinstance(choices, dict) else None
+                # Reconcile existing active wishes: auto-fulfill owned items & update savings progress
+                balance = 0.0
+                load_wallet = getattr(storage, "load_wallet", None)
+                if callable(load_wallet):
+                    try:
+                        w_obj = load_wallet(cid)
+                        balance = float(getattr(w_obj, "balance", 0.0) or 0.0) + float(getattr(w_obj, "savings", 0.0) or 0.0)
+                    except Exception:
+                        pass
+                import re as _re
+                for w_row in existing_wishes:
+                    if w_row.get("status") not in ("active", "dreaming"):
+                        continue
+                    oref = str(w_row.get("origin_ref") or "")
+                    if not oref.startswith("city_wish:"):
+                        continue
+                    w_item = oref[len("city_wish:"):].strip()
+                    if w_item and w_item in owned_names:
+                        try:
+                            self._wishes_bonds.update_wish_progress(cid, int(w_row["id"]), 100, status="fulfilled")
+                            active_count = max(0, active_count - 1)
+                        except Exception:
+                            pass
+                        continue
+                    if balance > 0:
+                        m_price = _re.search(r"¥(\d+)", str(w_row.get("title") or ""))
+                        if m_price:
+                            target_p = max(1, int(m_price.group(1)))
+                            pct = min(95, int(balance * 100 // target_p))
+                            if pct > int(w_row.get("progress") or 0):
+                                try:
+                                    self._wishes_bonds.update_wish_progress(cid, int(w_row["id"]), pct)
+                                except Exception:
+                                    pass
                 if isinstance(wish, dict):
                     wname = str(wish.get("name") or "").strip()
                     origin = f"city_wish:{wname}"
-                    if wname and origin not in existing_refs and active_count < self._wishes_bonds.max_active_wishes:
+                    if wname and wname not in owned_names and origin not in existing_refs and active_count < self._wishes_bonds.max_active_wishes:
                         price = wish.get("price")
                         title = f"攒钱买{wname}（约¥{int(price)}）" if isinstance(price, (int, float)) and price > 0 else f"攒钱买{wname}"
-                        self._wishes_bonds.add_wish(
+                        created_w = self._wishes_bonds.add_wish(
                             cid,
                             title[:80],
                             category="gift",
                             origin_ref=origin[:128],
                             status="active",
                         )
+                        if balance > 0 and isinstance(price, (int, float)) and price > 0:
+                            pct = min(95, int(balance * 100 // max(1, int(price))))
+                            if pct > 0:
+                                try:
+                                    self._wishes_bonds.update_wish_progress(cid, int(created_w["id"]), pct)
+                                except Exception:
+                                    pass
                         existing_refs.add(origin)
                         active_count += 1
 
@@ -1111,8 +1238,64 @@ class MindPlugin(Star):
                             affinity_note=f"同城互动热度 {score}",
                             shared_moment=False,
                         )
+                # Sync accepted roommate social events into life moments (idempotent)
+                if self._moments is not None:
+                    for ev in (social.get("events") or [])[-10:]:
+                        if not isinstance(ev, dict) or ev.get("status") != "accepted":
+                            continue
+                        ev_id = str(ev.get("id") or "").strip()
+                        ev_txt = str(ev.get("text") or "").strip()
+                        ev_day = str(ev.get("time") or "")[:10]
+                        if ev_id and ev_txt and self._valid_day(ev_day):
+                            try:
+                                self._moments.collect(
+                                    cid,
+                                    ev_txt[:80],
+                                    local_date=ev_day,
+                                    source_module="city",
+                                    event_id=f"social:{ev_id}"[:128],
+                                    label="室友互动",
+                                )
+                            except Exception:
+                                pass
+            # Sync recent city journal highlights into mind_moments (idempotent, last 10 days)
+            if self._moments is not None:
+                from datetime import timedelta
+                today_dt = datetime.now(ZoneInfo("Asia/Shanghai")).date()
+                for offset in range(10):
+                    d_str = (today_dt - timedelta(days=offset)).isoformat()
+                    jdata = get_setting(f"journal:{cid}:{d_str}", None)
+                    if not isinstance(jdata, dict):
+                        continue
+                    lines = [str(x).strip() for x in (jdata.get("lines") or []) if str(x).strip()]
+                    picked = [
+                        ln for ln in lines
+                        if not ln.startswith("今天穿了") and len(ln) >= 6
+                    ]
+                    if not picked:
+                        continue
+                    summary = "；".join(picked[:2])[:78]
+                    try:
+                        self._moments.collect(
+                            cid,
+                            summary,
+                            local_date=d_str,
+                            source_module="city",
+                            event_id=f"journal:{d_str}",
+                            label="每日手账",
+                        )
+                    except Exception:
+                        pass
         except Exception:
             pass
+
+        finally:
+            imprints = getattr(self, "_imprints", None)
+            if imprints is not None:
+                try:
+                    imprints.collect_milestones(cid)
+                except Exception:
+                    logger.warning(f"[{PLUGIN_NAME}] Skipped milestone import")
 
     def _resolve_role(self, cid):
         if not isinstance(cid, str):
@@ -1205,6 +1388,8 @@ class MindPlugin(Star):
                     "/心智 恢复 <瞬间ID>\n"
                     "/心智 余韵 [角色ID]\n"
                     "/心智 自主偏好 [角色ID]\n"
+                    "/心智 印记 [角色ID]\n"
+                    "/心智 嘀咕 [角色ID]\n"
                     "/心智 愿望 [角色ID]\n"
                     "/心智 分享 [伙伴ID]\n"
                     "偏好列表展示常用；重复选择不等于偏爱。\n"
@@ -1527,6 +1712,22 @@ class MindPlugin(Star):
                         extra = f"（由 {p['shifted_from']} 演变）" if p.get("shifted_from") else ""
                         lines.append(f"- [{p['domain']}|{p['status']}] {p['item']} ({int(p['confidence']*100)}%){extra}")
                     text = "\n".join(lines)
+            elif action in {"印记", "嘀咕"}:
+                if event.is_admin() is not True or event.is_private_chat() is not True:
+                    raise ValueError("仅支持管理员私聊查看。")
+                if self._imprints is None or self._whisper is None:
+                    raise ValueError("心智存储未启用。")
+                role, day = self._resolve_role(cid)
+                if action == "印记":
+                    lines = [f"#{r['id']} {'📌' if r['pinned'] else ''}{r['summary']}"
+                             for r in self._imprints.list_imprints(role)]
+                    text = f"角色 {role} 活跃印记：\n" + ("\n".join(lines) or "暂无印记")
+                else:
+                    budget = self._whisper.budget(role, day, self._config.get("whisper_daily_cap", 3))
+                    lines = [f"{r['local_date']} {r['item_ref']} · {r['trigger_reason']} {r['hint_text']}"
+                             for r in self._whisper.list_recent_whispers(role, limit=15)]
+                    text = (f"角色 {role} 今日嘀咕 {budget['used']}/{budget['limit']}\n"
+                            + ("\n".join(lines) or "暂无记录"))
             elif action == "愿望":
                 if self._wishes_bonds is None:
                     raise ValueError("心智存储未启用。")

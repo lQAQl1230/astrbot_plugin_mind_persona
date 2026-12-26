@@ -311,6 +311,7 @@ function render(data) {
   renderMoments(data.moments || null);
   renderAfterglow(data.afterglow || null);
   renderAutoPrefs(Array.isArray(data.auto_prefs) ? data.auto_prefs : []);
+  renderImprints(data);
   renderWishes(Array.isArray(data.wishes) ? data.wishes : []);
   renderBonds(Array.isArray(data.bonds) ? data.bonds : []);
   renderHandoff(data.handoff || null, connected);
@@ -414,6 +415,31 @@ function renderAutoPrefs(items) {
     card.append(node("p", "evidence", `置信度 ${Math.round((p.confidence || 0) * 100)}% ${extra}`));
     list.append(card);
   }
+}
+
+function renderImprints(data) {
+  const items = data.imprints || [];
+  const logs = data.whisper_history || [];
+  const budget = data.whisper_budget || {};
+  const labels = { milestone: "里程碑", promise: "核心约定", knot: "心结", pattern: "相处模式" };
+  $("imprints-count").textContent = items.length + " / 25 条";
+  $("whispers-budget").textContent = budget.limit == null ? "" : "今日 " + budget.used + " / " + budget.limit + " 次";
+  function renderCards(list, rows, empty, describe) {
+    list.replaceChildren();
+    if (!rows.length) list.append(node("p", "empty", empty));
+    for (const row of rows) {
+      const [label, text] = describe(row);
+      const card = node("article", "wish-card");
+      card.append(node("p", "card-kind", label), node("strong", "", text));
+      list.append(card);
+    }
+  }
+  renderCards($("imprints-list"), items, "暂无印记", r => [
+    [labels[r.category], r.pinned ? "置顶" : "", r.source_ref].filter(Boolean).join(" · "), r.summary
+  ]);
+  renderCards($("whispers-list"), logs, "暂无嘀咕", r => [
+    [new Date(r.created_at).toLocaleString(), r.item_ref, r.trigger_reason].join(" · "), r.hint_text
+  ]);
 }
 
 function renderWishes(items) {

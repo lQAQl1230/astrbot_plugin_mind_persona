@@ -75,6 +75,7 @@
       <button class="tab-btn" type="button" data-tab="album">生活相册与归档 <span id="album-badge" class="tab-count">0/20</span></button>
       <button class="tab-btn" type="button" data-tab="mind">余韵与自主偏好</button>
       <button class="tab-btn" type="button" data-tab="wishes">愿望与伙伴</button>
+      <button class="tab-btn" type="button" data-tab="imprints">印记与嘀咕</button>
       <button class="tab-btn" type="button" data-tab="handoff">交接手记 <span id="handoff-badge" class="tab-count">0</span></button>
     </nav>
 
@@ -138,6 +139,22 @@
       </section>
     </div>
 
+    <div class="tab-pane" data-pane="imprints" hidden>
+      <section class="journal" aria-labelledby="imprints-title">
+        <div class="section-head">
+          <h2 id="imprints-title">活跃印记</h2>
+          <span id="imprints-count" class="muted"></span>
+        </div>
+        <div id="imprints-list" class="wish-list"></div>
+      </section>
+      <section class="journal" aria-labelledby="whispers-title">
+        <div class="section-head">
+          <h2 id="whispers-title">最近嘀咕</h2>
+          <span id="whispers-budget" class="muted"></span>
+        </div>
+        <div id="whispers-list" class="wish-list"></div>
+      </section>
+    </div>
     <div class="tab-pane" data-pane="wishes" hidden>
       <section class="journal" aria-labelledby="wishes-title">
         <div class="section-heading">
@@ -184,7 +201,7 @@
       </section>
     </div>
 
-    <footer>只展示真实记录 · 心智与人格 v1.1.0（去人设耦合通用版）</footer>
+    <footer>只展示真实记录 · 心智与人格 v1.2.0（去人设耦合通用版）</footer>
   </main>
 </body>
 </html>

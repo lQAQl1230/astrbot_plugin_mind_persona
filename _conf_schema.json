@@ -17,6 +17,28 @@
     "default": false,
     "hint": "显式开启后，仅在 observe/rank 模式、only_cid 非空且精确匹配已绑定城市角色、mind_bridge 一致且存储有效时允许记录。按 Asia/Shanghai 当天真实时段去重，仅模型明确选择 quiet 才登记主动独处；其他跳过原因不清除独处标记。不额外调用模型，不修改情绪、好感、人设或通常回复。管理员私聊可用 /心智 安静 只读查看。修改后重载本插件。"
   },
+  "enable_whisper": {
+    "description": "启用可选心境提示",
+    "type": "bool",
+    "default": true,
+    "hint": "仅在 observe/rank 模式下，only_cid 精确匹配城市角色时用于管理员或指定主人的私聊。"
+  },
+  "owner_user_ids": {
+    "description": "可接收心境提示的主人 QQ 号",
+    "type": "list",
+    "default": [],
+    "hint": "每项填写一个账号，仅用于私聊耳语。留空时仅管理员私聊可触发。"
+  },
+  "whisper_daily_cap": {
+    "description": "每个角色当地每日心境提示上限",
+    "type": "int",
+    "default": 3
+  },
+  "whisper_min_gap_min": {
+    "description": "心境提示最短间隔（分钟）",
+    "type": "int",
+    "default": 60
+  },
   "enable_recall": {
     "description": "启用可选城市事实回忆",
     "type": "bool",
