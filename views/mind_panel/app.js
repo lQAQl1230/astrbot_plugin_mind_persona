@@ -306,6 +306,10 @@ function render(data) {
   $("day").textContent = day || "未提供";
   $("day").removeAttribute("datetime");
   if (day) $("day").dateTime = day;
+  $("topbar-summary").textContent = [
+    `角色 ${$("cid").textContent}`, connected ? "已连接" : "未连接",
+    modes[data.mode][0], `常用 ${prefs.length}/3`
+  ].join(" · ");
   renderPrefs(prefs, true);
   renderRecent(recent, true);
   renderMoments(data.moments || null);
@@ -639,13 +643,53 @@ function renderHandoff(handoff, connected) {
   }
 }
 
+const innerSections = ["mind", "wishes", "imprints"];
+let activeInner = "mind";
+
+function showPane(target) {
+  const isInner = innerSections.includes(target);
+  for (const p of document.querySelectorAll(".tab-pane")) p.hidden = p.dataset.pane !== target;
+  $("inner-seg").hidden = !isInner;
+  for (const b of document.querySelectorAll(".tab-btn")) {
+    const active = b.dataset.tab === (isInner ? "inner" : target);
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-selected", String(active));
+  }
+  if (!isInner) return;
+  activeInner = target;
+  const innerTab = document.querySelector('.tab-btn[data-tab="inner"]');
+  if (innerTab) innerTab.setAttribute("aria-controls", `pane-${target}`);
+  for (const b of document.querySelectorAll(".seg-btn")) {
+    const active = b.dataset.seg === target;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-selected", String(active));
+  }
+}
+
 for (const btn of document.querySelectorAll(".tab-btn")) {
   btn.addEventListener("click", () => {
     const target = btn.dataset.tab;
-    for (const b of document.querySelectorAll(".tab-btn")) b.classList.toggle("active", b === btn);
-    for (const p of document.querySelectorAll(".tab-pane")) p.hidden = p.dataset.pane !== target;
+    showPane(target === "inner" ? activeInner : target);
   });
 }
+for (const btn of document.querySelectorAll(".seg-btn")) {
+  btn.addEventListener("click", () => showPane(btn.dataset.seg));
+}
+
+const storage = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch { /* sandboxed iframe */ } }
+};
+
+function setCollapsed(collapsed) {
+  $("app-shell").classList.toggle("is-collapsed", collapsed);
+  $("widget-content").hidden = collapsed;
+  $("toggle-window").textContent = collapsed ? "展开面板" : "收起成一条";
+  $("toggle-window").setAttribute("aria-expanded", String(!collapsed));
+  storage.set("mind_panel.collapsed", collapsed ? "1" : "0");
+}
+$("toggle-window").addEventListener("click", () => setCollapsed(!$("widget-content").hidden));
+setCollapsed(storage.get("mind_panel.collapsed") === "1");
 for (const btn of document.querySelectorAll(".sub-tab")) {
   btn.addEventListener("click", () => {
     albumFilter = btn.dataset.filter || "all";
@@ -706,7 +750,8 @@ $("collect-form").addEventListener("submit", (event) => {
 
 async function refresh() {
   $("refresh").disabled = true;
-  $("refresh-label").textContent = "连接中";
+  $("refresh-label").textContent = "连接中…";
+  $("topbar-summary").textContent = "正在读取观察室…";
   document.querySelector(".status-box").setAttribute("aria-busy", "true");
   try {
     const bridge = window.AstrBotPluginView;
@@ -731,12 +776,13 @@ async function refresh() {
     $("cid").textContent = "—";
     $("day").textContent = "—";
     $("day").removeAttribute("datetime");
+    $("topbar-summary").textContent = "暂时没连上观察室，稍后刷新再试。";
     renderPrefs([], false);
     renderRecent([], false);
     renderHandoff(null, false);
   } finally {
     $("refresh").disabled = false;
-    $("refresh-label").textContent = "重新连接 / 刷新";
+    $("refresh-label").textContent = "刷新";
     document.querySelector(".status-box").setAttribute("aria-busy", "false");
   }
 }
